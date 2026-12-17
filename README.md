@@ -2,11 +2,25 @@
 
 A lightweight, cross-platform **virtual mouse and keyboard for AI agents** (HTTP + MCP). It lets any AI see your live screen and operate desktop apps, browsers, 3D editors, and games **like a human**—moving the cursor smoothly, clicking, dragging, scrolling, typing, and pressing shortcuts—with **zero code generation** at runtime.
 
-## Live Recording Proof (Real Chromium — Zero Playwright / Zero Selenium)
+## Live Proof #1: Real Google Chrome — Address Bar Search & Monkeytype Typing Speed Test
 
-Recorded live on a `1280×720` X11 desktop (`63 frames`, `~10 fps`): an MCP client drives real Chromium purely through `air_mouse_move`, `air_mouse_click`, `air_keyboard_type`, `air_keyboard_hotkey` (`Tab`), and `air_mouse_scroll`, then clicks **Submit Action** and confirms the form payload directly from Chromium's JavaScript (`{"title": "AI Air Mouse", "note": "Controlled Chromium with zero code!", "scrolled": 480}`).
+Recorded live on **Google Chrome 159** (`1280×720`, `142 frames`, zero Playwright / zero Selenium / zero DevTools):
 
-![AI Air Mouse & Keyboard Live Chromium Proof](docs/demo_chromium_proof.gif)
+1. Opened real **Google Chrome** and moved the cursor to the **Chrome address bar** (`(380, 58)`).
+2. Searched **`type speed tester monkeytype`** and clicked **Monkeytype** from the live search results.
+3. Dismissed both EU cookie/consent popups via real mouse clicks (`reject`, `consent`).
+4. Switched to **10-word mode** via `Esc` → `words 10` → `Enter`.
+5. Read the live prompt words straight off the screen via OCR (`how even find just when hold with tell line look`) and typed **49 characters in 0.95 seconds** (~**646 raw WPM** on Monkeytype's result chart).
+
+![AI Air Mouse & Keyboard — Live Google Chrome Typing Speed Test Proof](docs/chrome_typing_speed_proof.gif)
+
+---
+
+## Live Proof #2: Form Entry, Scroll & Submit Verification
+
+A controlled local web page test verifying exact mouse click coordinates, `Tab` field navigation, wheel scrolling (`480px`), and exact form payload returned by browser JavaScript (`{"title": "AI Air Mouse", "note": "Controlled Chromium with zero code!", "scrolled": 480}`).
+
+![AI Air Mouse & Keyboard — Form & Scroll Verification](docs/demo_chromium_proof.gif)
 
 ---
 
@@ -120,25 +134,6 @@ Keep `python air_hid_server.py` running in the background, then register `air_hi
 | `air_pause` | `POST /pause` | Pause AI input (`HTTP 423 Locked` on all actions) |
 | `air_resume` | `POST /resume` | Resume AI input |
 | — | `GET /health` | Server status, OS, pause state, and live cursor coordinates |
-
----
-
-## Verified Live End-to-End Test Results
-
-Tested live on a `1280×720` Linux X11 desktop (`DISPLAY=:2`) against both a native X11 window and **real Chromium** (no Playwright, no Selenium, no DevTools):
-
-- **MCP Tool Discovery:** All 9 tools discovered cleanly over `stdio` JSON-RPC.
-- **Native X11 Window Test:** Verified real clicks (`clicks=4`), exact typed text (`'MCP Air HID works!'`), `Ctrl+S` hotkey delivery, and `HTTP 423 Locked` blocking while paused.
-- **Live Chromium Browser Test (`tests/test_browser_e2e.py`):**
-  - Detected `active_window='AI Air HID Browser Test'` via `air_screen`.
-  - Clicked input #1, typed `"AI Air Mouse"`, pressed `Tab`, typed `"Controlled Chromium with zero code!"`.
-  - Scrolled page (`window.scrollY` verified at `480px`) and clicked **Submit Action**.
-  - Verified exact form payload returned by Chromium's own JavaScript.
-
-Run the live Chromium E2E test yourself on Linux X11:
-```bash
-DISPLAY=:2 python tests/test_browser_e2e.py
-```
 
 ---
 
