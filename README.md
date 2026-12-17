@@ -2,6 +2,12 @@
 
 A lightweight, cross-platform **virtual mouse and keyboard for AI agents** (HTTP + MCP). It lets any AI see your live screen and operate desktop apps, browsers, 3D editors, and games **like a human**—moving the cursor smoothly, clicking, dragging, scrolling, typing, and pressing shortcuts—with **zero code generation** at runtime.
 
+## Live Recording Proof (Real Chromium — Zero Playwright / Zero Selenium)
+
+Recorded live on a `1280×720` X11 desktop (`63 frames`, `~10 fps`): an MCP client drives real Chromium purely through `air_mouse_move`, `air_mouse_click`, `air_keyboard_type`, `air_keyboard_hotkey` (`Tab`), and `air_mouse_scroll`, then clicks **Submit Action** and confirms the form payload directly from Chromium's JavaScript (`{"title": "AI Air Mouse", "note": "Controlled Chromium with zero code!", "scrolled": 480}`).
+
+![AI Air Mouse & Keyboard Live Chromium Proof](docs/demo_chromium_proof.gif)
+
 ---
 
 ## Why This Exists (The Inspiration)
