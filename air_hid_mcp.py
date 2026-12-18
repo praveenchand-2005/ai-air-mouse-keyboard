@@ -1,6 +1,6 @@
 import base64
 import os
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 
 import httpx
 
@@ -127,6 +127,43 @@ def air_pause() -> dict:
 def air_resume() -> dict:
     """Resume AI mouse and keyboard control."""
     return _post("/resume")
+
+
+
+
+@mcp.tool()
+def air_run_sequence(actions: List[Dict[str, Any]], return_screen: bool = True, max_width: int = 1280, quality: int = 70):
+    """Execute a continuous multi-step sequence of mouse/keyboard/wait actions in ONE call (eliminates per-click AI thinking pauses) and optionally return the updated screenshot.
+
+    Each item in `actions` is a dict with `"action"` set to one of:
+    - `move`: `{"action":"move","x":500,"y":300,"duration":0.2}`
+    - `click`: `{"action":"click","x":500,"y":300,"button":"left","clicks":1}`
+    - `drag`: `{"action":"drag","from_x":100,"from_y":100,"to_x":400,"to_y":400,"duration":0.3}`
+    - `path`: `{"action":"path","points":[[100,100],[200,150],[300,100]],"smooth":true,"duration":0.4}`
+    - `scroll`: `{"action":"scroll","dy":-4,"x":500,"y":400}`
+    - `type`: `{"action":"type","text":"hello","interval":0.015}`
+    - `hotkey`: `{"action":"hotkey","keys":["ctrl","enter"]}`
+    - `wait`: `{"action":"wait","seconds":0.8}`
+    - `wait_for_change`: `{"action":"wait_for_change","timeout":4.0}` (waits locally at 15Hz until screen changes)
+    """
+    data = _post(
+        "/actions/batch",
+        {"actions": actions, "return_screen": return_screen, "max_width": max_width, "quality": quality},
+    )
+    if return_screen and "screen" in data:
+        sc = data["screen"]
+        jpeg_bytes = base64.b64decode(sc["screenshot_jpeg_b64"])
+        meta = {
+            "ok": data["ok"],
+            "completed": data["completed"],
+            "total": data["total"],
+            "screen_width": sc["screen_width"],
+            "screen_height": sc["screen_height"],
+            "cursor": sc["cursor"],
+            "active_window": sc["active_window"],
+        }
+        return [meta, Image(data=jpeg_bytes, format="jpeg")]
+    return data
 
 
 if __name__ == "__main__":
