@@ -2,21 +2,33 @@
 
 A lightweight, cross-platform **virtual mouse and keyboard for AI agents** (HTTP + MCP). It lets any AI see your live screen and operate desktop apps, browsers, 3D editors, and games **like a human**—moving the cursor smoothly, clicking, dragging, scrolling, typing, and pressing shortcuts—with **zero code generation** at runtime.
 
-## Live Proof #1: Real Google Chrome — Address Bar Search & Monkeytype Typing Speed Test
+## Live Proof #1: Essay Writing Speed Test in Google Chrome (1,404.2 WPM • 100% Accuracy)
 
-Recorded live on **Google Chrome 159** (`1280×720`, `142 frames`, zero Playwright / zero Selenium / zero DevTools):
+Recorded live on **Google Chrome 159** (`1280×720`, `73 frames`, zero Playwright / zero Selenium / zero DOM injection — script: [`tests/essay_writing_proof.py`](tests/essay_writing_proof.py)):
+
+- Clicked the title field, typed `"Why AI Needs a Universal Air Mouse and Keyboard"`.
+- Clicked the essay editor and typed a full **3-paragraph essay (150 words / 957 characters)** with `Enter` paragraph breaks, then pressed `Ctrl+Enter` to submit metrics.
+- **Measured live in Chrome:** **`8.18 seconds` • `1,404.2 WPM` • `100% accuracy`** (`exact_match: true`, `title_match: true`, zero dropped characters).
+
+![AI Air Mouse & Keyboard — Live Google Chrome Essay Writing Speed Test](docs/essay_writing_speed_proof.gif)
+
+---
+
+## Live Proof #2: Real Google Chrome — Address Bar Search & Monkeytype Typing Speed Test
+
+Recorded live on **Google Chrome 159** (`1280×720`, `142 frames` — script: [`tests/chrome_typing_proof.py`](tests/chrome_typing_proof.py)):
 
 1. Opened real **Google Chrome** and moved the cursor to the **Chrome address bar** (`(380, 58)`).
 2. Searched **`type speed tester monkeytype`** and clicked **Monkeytype** from the live search results.
 3. Dismissed both EU cookie/consent popups via real mouse clicks (`reject`, `consent`).
 4. Switched to **10-word mode** via `Esc` → `words 10` → `Enter`.
-5. Read the live prompt words straight off the screen via OCR (`how even find just when hold with tell line look`) and typed **49 characters in 0.95 seconds** (~**646 raw WPM** on Monkeytype's result chart).
+5. Read the live prompt words straight off the screen via OCR and typed **49 characters in 0.95 seconds** (~**646 raw WPM** on Monkeytype's result chart).
 
 ![AI Air Mouse & Keyboard — Live Google Chrome Typing Speed Test Proof](docs/chrome_typing_speed_proof.gif)
 
 ---
 
-## Live Proof #2: Form Entry, Scroll & Submit Verification
+## Live Proof #3: Form Entry, Scroll & Submit Verification
 
 A controlled local web page test verifying exact mouse click coordinates, `Tab` field navigation, wheel scrolling (`480px`), and exact form payload returned by browser JavaScript (`{"title": "AI Air Mouse", "note": "Controlled Chromium with zero code!", "scrolled": 480}`).
 
