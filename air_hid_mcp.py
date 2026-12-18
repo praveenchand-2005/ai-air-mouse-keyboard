@@ -84,9 +84,19 @@ def air_mouse_drag(
 
 
 @mcp.tool()
-def air_mouse_draw_path(points: List[List[int]], button: str = "left", step_delay: float = 0.008) -> dict:
-    """Hold mouse button down and trace a smooth continuous freehand path through [[x, y], ...] waypoints."""
-    return _post("/mouse/path", {"points": points, "button": button, "step_delay": step_delay})
+def air_mouse_draw_path(
+    points: List[List[int]],
+    button: str = "left",
+    duration: Optional[float] = None,
+    smooth: bool = True,
+    hz: int = 120,
+    step_delay: float = 0.008,
+) -> dict:
+    """Hold mouse button down and trace a smooth 120Hz minimum-jerk freehand path through [[x, y], ...] waypoints (Catmull-Rom spline when smooth=True, crisp corners when smooth=False)."""
+    payload = {"points": points, "button": button, "smooth": smooth, "hz": hz, "step_delay": step_delay}
+    if duration is not None:
+        payload["duration"] = duration
+    return _post("/mouse/path", payload)
 
 
 @mcp.tool()
