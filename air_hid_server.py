@@ -1,6 +1,7 @@
 import base64
 import ctypes
 import io
+import math
 import platform
 import random
 import subprocess
@@ -139,21 +140,119 @@ def require_active():
         raise HTTPException(status_code=423, detail="Corner failsafe triggered at (0,0).")
 
 
-def _smooth_move_impl(target_x: int, target_y: int, duration: float = 0.25):
+def _min_jerk(t: float) -> float:
+    """Minimum-jerk ease-in-out (human bell-shaped velocity curve)."""
+    t = max(0.0, min(1.0, t))
+    return t * t * t * (10.0 + t * (-15.0 + 6.0 * t))
+
+
+def _sleep_until(target: float) -> None:
+    """Jitter-free monotonic pacing using coarse sleep + short perf_counter spin."""
+    remaining = target - time.perf_counter()
+    if remaining > 0.0025:
+        time.sleep(remaining - 0.0015)
+    while time.perf_counter() < target:
+        pass
+
+
+def _catmull_rom_segment(p0, p1, p2, p3, samples: int = 16, alpha: float = 0.5):
+    def tj(ti: float, pa, pb) -> float:
+        d = math.hypot(pb[0] - pa[0], pb[1] - pa[1])
+        return ti + max(d, 1e-4) ** alpha
+
+    t0 = 0.0
+    t1 = tj(t0, p0, p1)
+    t2 = tj(t1, p1, p2)
+    t3 = tj(t2, p2, p3)
+    out = []
+    for i in range(samples):
+        t = t1 + (t2 - t1) * (i / samples)
+        a1x = (t1 - t) / (t1 - t0) * p0[0] + (t - t0) / (t1 - t0) * p1[0]
+        a1y = (t1 - t) / (t1 - t0) * p0[1] + (t - t0) / (t1 - t0) * p1[1]
+        a2x = (t2 - t) / (t2 - t1) * p1[0] + (t - t1) / (t2 - t1) * p2[0]
+        a2y = (t2 - t) / (t2 - t1) * p1[1] + (t - t1) / (t2 - t1) * p2[1]
+        a3x = (t3 - t) / (t3 - t2) * p2[0] + (t - t2) / (t3 - t2) * p3[0]
+        a3y = (t3 - t) / (t3 - t2) * p2[1] + (t - t2) / (t3 - t2) * p3[1]
+
+        b1x = (t2 - t) / (t2 - t0) * a1x + (t - t0) / (t2 - t0) * a2x
+        b1y = (t2 - t) / (t2 - t0) * a1y + (t - t0) / (t2 - t0) * a2y
+        b2x = (t3 - t) / (t3 - t1) * a2x + (t - t1) / (t3 - t1) * a3x
+        b2y = (t3 - t) / (t3 - t1) * a2y + (t - t1) / (t3 - t1) * a3y
+
+        cx = (t2 - t) / (t2 - t1) * b1x + (t - t1) / (t2 - t1) * b2x
+        cy = (t2 - t) / (t2 - t1) * b1y + (t - t1) / (t2 - t1) * b2y
+        out.append((cx, cy))
+    return out
+
+
+def _build_smooth_polyline(points, smooth_corners: bool = True):
+    pts = [(float(p[0]), float(p[1])) for p in points]
+    if len(pts) < 2:
+        return pts, [0.0]
+    if smooth_corners and len(pts) >= 3:
+        ext = [
+            (2 * pts[0][0] - pts[1][0], 2 * pts[0][1] - pts[1][1]),
+            *pts,
+            (2 * pts[-1][0] - pts[-2][0], 2 * pts[-1][1] - pts[-2][1]),
+        ]
+        dense = []
+        for i in range(len(pts) - 1):
+            dense.extend(_catmull_rom_segment(ext[i], ext[i + 1], ext[i + 2], ext[i + 3], samples=16))
+        dense.append(pts[-1])
+    else:
+        dense = pts
+
+    cum = [0.0]
+    for i in range(1, len(dense)):
+        cum.append(cum[-1] + math.hypot(dense[i][0] - dense[i - 1][0], dense[i][1] - dense[i - 1][1]))
+    return dense, cum
+
+
+def _sample_polyline(dense, cum, dist: float):
+    total = cum[-1]
+    if total <= 1e-6 or dist <= 0.0:
+        return dense[0]
+    if dist >= total:
+        return dense[-1]
+    lo, hi = 0, len(cum) - 1
+    while lo + 1 < hi:
+        mid = (lo + hi) // 2
+        if cum[mid] <= dist:
+            lo = mid
+        else:
+            hi = mid
+    seg = cum[hi] - cum[lo]
+    u = (dist - cum[lo]) / seg if seg > 1e-9 else 0.0
+    return (
+        dense[lo][0] + (dense[hi][0] - dense[lo][0]) * u,
+        dense[lo][1] + (dense[hi][1] - dense[lo][1]) * u,
+    )
+
+
+def _smooth_move_impl(target_x: int, target_y: int, duration: float = 0.25, hz: int = 120):
     m, _ = _get_controllers()
     start_x, start_y = m.position
-    ctrl_x = (start_x + target_x) / 2 + random.randint(-25, 25)
-    ctrl_y = (start_y + target_y) / 2 + random.randint(-25, 25)
-    steps = max(12, int(duration * 60))
+    dist = math.hypot(target_x - start_x, target_y - start_y)
+    if dist < 1.0:
+        m.position = (int(target_x), int(target_y))
+        return m.position
+    arc = min(22.0, dist * 0.08)
+    ctrl_x = (start_x + target_x) / 2 + random.uniform(-arc, arc)
+    ctrl_y = (start_y + target_y) / 2 + random.uniform(-arc, arc)
+    steps = max(16, int(max(duration, 0.05) * hz))
+    start_t = time.perf_counter()
+    last_xy = (int(round(start_x)), int(round(start_y)))
     for i in range(1, steps + 1):
         if PAUSED:
             return m.position
-        t = i / steps
-        e = 1 - (1 - t) ** 2
+        e = _min_jerk(i / steps)
         x = (1 - e) ** 2 * start_x + 2 * (1 - e) * e * ctrl_x + e ** 2 * target_x
         y = (1 - e) ** 2 * start_y + 2 * (1 - e) * e * ctrl_y + e ** 2 * target_y
-        m.position = (int(round(x)), int(round(y)))
-        time.sleep(duration / steps)
+        ix, iy = int(round(x)), int(round(y))
+        if (ix, iy) != last_xy:
+            m.position = (ix, iy)
+            last_xy = (ix, iy)
+        _sleep_until(start_t + duration * (i / steps))
     m.position = (int(target_x), int(target_y))
     return m.position
 
@@ -183,6 +282,9 @@ class DragReq(BaseModel):
 class PathReq(BaseModel):
     points: List[List[int]]
     button: str = "left"
+    duration: Optional[float] = None
+    smooth: bool = True
+    hz: int = 120
     step_delay: float = 0.008
 
 
@@ -305,22 +407,47 @@ def mouse_path(req: PathReq):
     if not btn:
         raise HTTPException(status_code=400, detail=f"Invalid button: {req.button}")
 
+    dense, cum = _build_smooth_polyline(req.points, smooth_corners=req.smooth)
+    total_len = cum[-1]
+    if req.duration is not None:
+        effective_duration = max(0.08, float(req.duration))
+    else:
+        effective_duration = max(0.16, min(2.2, total_len / 750.0))
+    hz = max(30, min(240, int(req.hz)))
+    steps = max(20, int(effective_duration * hz))
+
     def _do():
         m, _ = _get_controllers()
-        _smooth_move_impl(req.points[0][0], req.points[0][1], 0.15)
+        _smooth_move_impl(int(round(dense[0][0])), int(round(dense[0][1])), 0.18, hz)
         m.press(btn)
+        drawn = 0
         try:
-            for x, y in req.points[1:]:
+            start_t = time.perf_counter()
+            last_xy = (int(round(dense[0][0])), int(round(dense[0][1])))
+            for i in range(1, steps + 1):
                 if PAUSED:
                     break
-                m.position = (int(x), int(y))
-                if req.step_delay > 0:
-                    time.sleep(req.step_delay)
+                frac = _min_jerk(i / steps)
+                x, y = _sample_polyline(dense, cum, frac * total_len)
+                ix, iy = int(round(x)), int(round(y))
+                if (ix, iy) != last_xy:
+                    m.position = (ix, iy)
+                    last_xy = (ix, iy)
+                    drawn += 1
+                _sleep_until(start_t + effective_duration * (i / steps))
         finally:
             m.release(btn)
+        return drawn
 
-    run_hid(_do)
-    return {"ok": True, "points_drawn": len(req.points)}
+    drawn_pts = run_hid(_do)
+    return {
+        "ok": True,
+        "points_drawn": drawn_pts,
+        "waypoints": len(req.points),
+        "smooth": req.smooth,
+        "hz": hz,
+        "duration": round(effective_duration, 3),
+    }
 
 
 @app.post("/mouse/scroll")
