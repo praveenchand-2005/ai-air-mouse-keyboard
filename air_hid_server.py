@@ -1,6 +1,4 @@
-import base64
 import ctypes
-import io
 import math
 import platform
 import random
@@ -9,14 +7,13 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Dict, List, Optional
 
-import mss
 import uvicorn
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import StreamingResponse
-from PIL import Image
 from pydantic import BaseModel
 from pynput import keyboard as pynput_kb
 from pynput import mouse as pynput_mouse
+
+from air_uia import uia
 
 # Ensure 1:1 physical pixel coordinates under Windows DPI scaling
 if platform.system() == "Windows":
@@ -25,7 +22,7 @@ if platform.system() == "Windows":
     except Exception:
         pass
 
-app = FastAPI(title="AI Air Mouse & Keyboard")
+app = FastAPI(title="AI Air Mouse & Keyboard — Windows UI Automation")
 PAUSED = False
 
 # Single dedicated HID worker thread ensures thread-safe OS input (X11 & Windows)
@@ -325,32 +322,115 @@ def resume():
     return {"ok": True, "paused": PAUSED}
 
 
-@app.get("/screen")
-def get_screen(max_width: int = 1280, quality: int = 75):
-    mss_cls = getattr(mss, "MSS", mss.mss)
-    with mss_cls() as sct:
-        mon = sct.monitors[1]
-        raw = sct.grab(mon)
-        img = Image.frombytes("RGB", raw.size, raw.rgb)
+class UIFocusReq(BaseModel):
+    title: str
 
-    orig_w, orig_h = img.size
-    if orig_w > max_width:
-        scale = max_width / orig_w
-        img = img.resize((max_width, int(orig_h * scale)), Image.LANCZOS)
 
-    buf = io.BytesIO()
-    img.save(buf, format="JPEG", quality=quality)
-    cx, cy = run_hid(_cursor_pos)
-    return {
-        "paused": PAUSED,
-        "screen_width": orig_w,
-        "screen_height": orig_h,
-        "image_width": img.size[0],
-        "image_height": img.size[1],
-        "cursor": {"x": cx, "y": cy},
-        "active_window": get_active_window_title(),
-        "screenshot_jpeg_b64": base64.b64encode(buf.getvalue()).decode("ascii"),
-    }
+class UIClickReq(BaseModel):
+    id: str
+
+
+class UITypeReq(BaseModel):
+    id: str
+    text: str
+    submit: bool = False
+    interval: float = 0.015
+
+
+class UIWaitReq(BaseModel):
+    name: str
+    timeout: float = 4.0
+    role: Optional[str] = None
+
+
+@app.get("/ui/windows")
+def ui_windows():
+    try:
+        return uia.list_windows()
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+
+@app.get("/ui/tree")
+def ui_tree(
+    title: Optional[str] = None,
+    interactive: bool = True,
+    max_elements: int = 150,
+    max_depth: int = 8,
+):
+    try:
+        return uia.inspect(
+            title=title,
+            interactive_only=interactive,
+            max_elements=max_elements,
+            max_depth=max_depth,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+
+@app.post("/ui/focus")
+def ui_focus(req: UIFocusReq):
+    try:
+        return uia.focus_window(req.title)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+
+@app.post("/ui/click")
+def ui_click(req: UIClickReq):
+    require_active()
+    try:
+        res = uia.invoke(req.id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+    if res.get("mode") == "coords":
+        c = res["center"]
+        def _do():
+            _smooth_move_impl(int(c["x"]), int(c["y"]), 0.14)
+            m, _ = _get_controllers()
+            m.click(pynput_mouse.Button.left, 1)
+        run_hid(_do)
+    return res
+
+
+@app.post("/ui/type")
+def ui_type(req: UITypeReq):
+    require_active()
+    try:
+        res = uia.set_text(req.id, req.text)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+    if res.get("mode") == "focus_and_type":
+        def _do():
+            _, k = _get_controllers()
+            for ch in req.text:
+                if PAUSED:
+                    break
+                k.type(ch)
+                if req.interval > 0:
+                    time.sleep(req.interval)
+        run_hid(_do)
+    if req.submit:
+        def _enter():
+            _, k = _get_controllers()
+            key_obj = resolve_key("enter")
+            k.press(key_obj)
+            k.release(key_obj)
+        run_hid(_enter)
+    return res
+
+
+@app.post("/ui/wait")
+def ui_wait(req: UIWaitReq):
+    try:
+        return uia.wait_for_element(req.name, timeout=req.timeout, role=req.role)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
 
 
 @app.post("/mouse/move")
@@ -504,32 +584,13 @@ def keyboard_hotkey(req: HotkeyReq):
 
 class BatchReq(BaseModel):
     actions: List[Dict[str, Any]]
-    return_screen: bool = True
-    max_width: int = 1280
-    quality: int = 70
+    return_ui: bool = True
+    interactive: bool = True
 
 
-def _capture_small_gray() -> bytes:
-    mss_cls = getattr(mss, "MSS", mss.mss)
-    with mss_cls() as sct:
-        raw = sct.grab(sct.monitors[1])
-        im = Image.frombytes("RGB", raw.size, raw.rgb).resize((160, 90)).convert("L")
-        return im.tobytes()
-
-
-def _wait_for_screen_change(timeout: float = 4.0, threshold: float = 3.0) -> bool:
-    """Wait locally at ~15 Hz until the screen visually changes (e.g. page loaded or modal opened)."""
-    base = _capture_small_gray()
-    deadline = time.perf_counter() + max(0.2, min(15.0, timeout))
-    while time.perf_counter() < deadline:
-        if PAUSED:
-            return False
-        time.sleep(0.065)
-        cur = _capture_small_gray()
-        diff = sum(abs(a - b) for a, b in zip(base, cur)) / len(base)
-        if diff >= threshold:
-            return True
-    return False
+def _wait_for_ui_change(timeout: float = 4.0) -> bool:
+    """Wait locally until the Windows UI Automation tree changes (zero screenshots)."""
+    return uia.wait_for_change(timeout=timeout)
 
 
 def _exec_single_action(step: Dict[str, Any]):
@@ -597,8 +658,33 @@ def _exec_single_action(step: Dict[str, Any]):
             k.release(key_obj)
     elif act == "wait":
         time.sleep(max(0.0, min(15.0, float(step.get("seconds", 0.3)))))
+    elif act == "ui_click":
+        res = uia.invoke(str(step["id"]))
+        if res.get("mode") == "coords":
+            c = res["center"]
+            _smooth_move_impl(int(c["x"]), int(c["y"]), float(step.get("duration", 0.14)))
+            m.click(pynput_mouse.Button.left, 1)
+    elif act == "ui_type":
+        text = str(step.get("text", ""))
+        res = uia.set_text(str(step["id"]), text)
+        if res.get("mode") == "focus_and_type":
+            interval = float(step.get("interval", 0.012))
+            for ch in text:
+                if PAUSED:
+                    break
+                k.type(ch)
+                if interval > 0:
+                    time.sleep(interval)
+        if step.get("submit"):
+            key_obj = resolve_key("enter")
+            k.press(key_obj)
+            k.release(key_obj)
+    elif act == "ui_focus":
+        uia.focus_window(str(step["title"]))
+    elif act == "ui_wait":
+        uia.wait_for_element(str(step["name"]), timeout=float(step.get("timeout", 4.0)), role=step.get("role"))
     elif act == "wait_for_change":
-        _wait_for_screen_change(float(step.get("timeout", 4.0)), float(step.get("threshold", 3.0)))
+        _wait_for_ui_change(float(step.get("timeout", 4.0)))
     else:
         raise ValueError(f"Unknown batch action: {act}")
 
@@ -621,36 +707,9 @@ def actions_batch(req: BatchReq):
 
     done = run_hid(_run_all)
     resp: Dict[str, Any] = {"ok": True, "completed": done, "total": len(req.actions)}
-    if req.return_screen:
-        resp["screen"] = get_screen(max_width=req.max_width, quality=req.quality)
+    if req.return_ui:
+        resp["ui"] = uia.inspect(interactive_only=req.interactive)
     return resp
-
-
-@app.get("/stream")
-def stream_screen(fps: int = 12, max_width: int = 1024, quality: int = 65):
-    """Continuous MJPEG live screen stream for real-time vision runners or browser monitoring."""
-    interval = 1.0 / max(1, min(30, fps))
-
-    def gen():
-        mss_cls = getattr(mss, "MSS", mss.mss)
-        with mss_cls() as sct:
-            mon = sct.monitors[1]
-            while True:
-                t0 = time.perf_counter()
-                raw = sct.grab(mon)
-                img = Image.frombytes("RGB", raw.size, raw.rgb)
-                if img.size[0] > max_width:
-                    scale = max_width / img.size[0]
-                    img = img.resize((max_width, int(img.size[1] * scale)), Image.BILINEAR)
-                buf = io.BytesIO()
-                img.save(buf, format="JPEG", quality=quality)
-                frame = buf.getvalue()
-                yield b"--frame\r\nContent-Type: image/jpeg\r\n\r\n" + frame + b"\r\n"
-                dt = time.perf_counter() - t0
-                if dt < interval:
-                    time.sleep(interval - dt)
-
-    return StreamingResponse(gen(), media_type="multipart/x-mixed-replace; boundary=frame")
 
 
 if __name__ == "__main__":

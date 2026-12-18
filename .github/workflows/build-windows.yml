@@ -36,6 +36,11 @@ jobs:
             --hidden-import pynput.keyboard._win32 `
             --hidden-import pynput.mouse._win32 `
             --hidden-import pystray._win32 `
+            --hidden-import uiautomation `
+            --hidden-import comtypes `
+            --hidden-import comtypes.client `
+            --hidden-import comtypes.stream `
+            --hidden-import air_uia `
             air_gui.py
 
       - name: Upload AI-Air-Mouse.exe Artifact
@@ -48,11 +53,11 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'latest' }}
-          name: "AI Air Mouse & Keyboard — Windows Standalone App"
+          name: "AI Air Mouse & Keyboard v2.0.0 — Windows UI Automation"
           body: |
-            Double-click **`AI-Air-Mouse.exe`** — no Python, no terminal, no JSON setup required.
-            - Global **`Alt+Space`** shows/hides the floating command bar
-            - **`F12`** or top-left corner instantly stops AI control
-            - Includes **Cloud Sign-In**, **Local AI (Ollama/LM Studio)**, **1-Click Connect AI Apps**, and **API Key (BYOK)**
+            Double-click **`AI-Air-Mouse.exe`** — no Python, no terminal, **zero screenshots**.
+            - **Windows UI Automation (`IUIAutomation`)** reads buttons, menus, tabs, and inputs in milliseconds (`[e1] Button "Submit"`)
+            - Native **`Invoke` / `Select` / `Toggle` / `ValuePattern`** clicks and types without fighting your cursor
+            - Global **`Alt+Space`** shows/hides the floating bar; **`F12`** or top-left corner instantly stops control
           files: dist/AI-Air-Mouse.exe
           make_latest: true

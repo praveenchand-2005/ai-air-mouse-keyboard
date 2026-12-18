@@ -1,5 +1,5 @@
 """
-AI Air Mouse & Keyboard — Standalone Windows Desktop App (v1.0.0)
+AI Air Mouse & Keyboard — Standalone Windows Desktop App (v2.0.0 — Windows UI Automation)
 
 100% self-contained for PyInstaller --onefile (ZERO Python needed on end-user PCs):
   - Runs air_hid_server (120 Hz FastAPI HID engine + F12 kill-switch) in-process in a background thread
@@ -301,12 +301,10 @@ class AirMouseApp:
             base_url = self.cfg.get("cloud_url", "").strip()
         else:
             provider = "openai"
-            model = self.cfg.get("local_model", "qwen2.5vl:7b")
+            model = self.cfg.get("local_model", "qwen2.5:7b")
             api_key = "ollama"
             base_url = self.cfg.get("local_base_url", "http://127.0.0.1:11434/v1").strip()
 
-        grabber = air_live_agent.LiveFrameGrabber(fps=20, max_width=1024, quality=58)
-        grabber.start()
         http = httpx.Client(http2=False)
         last_status = ""
 
@@ -316,19 +314,19 @@ class AirMouseApp:
                     self._set_status("PAUSED & STOPPED — You have full control.")
                     break
 
-                jpeg_bytes, sw, sh, _ = grabber.get_latest()
+                ui_tree = air_live_agent.fetch_ui_tree(http, interactive=True)
                 t0 = time.perf_counter()
                 if provider == "gemini":
-                    plan = air_live_agent.decide_gemini(http, api_key, model, goal, jpeg_bytes, sw, sh, last_status)
+                    plan = air_live_agent.decide_gemini(http, api_key, model, goal, ui_tree, last_status)
                 else:
-                    plan = air_live_agent.decide_openai_compat(http, base_url, api_key, model, goal, jpeg_bytes, sw, sh, last_status)
+                    plan = air_live_agent.decide_openai_compat(http, base_url, api_key, model, goal, ui_tree, last_status)
                 ms = int((time.perf_counter() - t0) * 1000)
 
                 status = str(plan.get("status", ""))
                 actions = plan.get("actions", [])
                 done = bool(plan.get("done", False))
                 last_status = status
-                self._set_status(f"[Step {step:02d} | {ms}ms] {status} ({len(actions)} actions)")
+                self._set_status(f"[Step {step:02d} | uia={ui_tree.get('elapsed_ms', 0)}ms | {ms}ms] {status}")
 
                 if done:
                     self._set_status(f"Done: {status or goal[:55]}")
@@ -337,7 +335,7 @@ class AirMouseApp:
                     time.sleep(0.15)
                     continue
 
-                r = http.post(f"{SERVER_URL}/actions/batch", json={"actions": actions, "return_screen": False}, timeout=30.0)
+                r = http.post(f"{SERVER_URL}/actions/batch", json={"actions": actions, "return_ui": False}, timeout=30.0)
                 if r.status_code == 423:
                     self._set_status("Locked/Paused (F12 or corner failsafe).")
                     break
@@ -345,7 +343,6 @@ class AirMouseApp:
         except Exception as exc:
             self._set_status(f"Error: {str(exc)[:80]}")
         finally:
-            grabber.stop()
             http.close()
 
     def stop_all(self):

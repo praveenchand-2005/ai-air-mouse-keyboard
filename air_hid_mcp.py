@@ -1,16 +1,22 @@
-import base64
 import os
 from typing import Any, Dict, List, Optional
 
 import httpx
 
 try:
-    from mcp.server.mcpserver import Image, MCPServer  # mcp >= 2.x
+    from mcp.server.mcpserver import MCPServer  # mcp >= 2.x
 except ImportError:
-    from mcp.server.fastmcp import FastMCP as MCPServer, Image  # mcp 1.x
+    from mcp.server.fastmcp import FastMCP as MCPServer  # mcp 1.x
 
 AIR_HID_URL = os.environ.get("AIR_HID_URL", "http://127.0.0.1:8765").rstrip("/")
 mcp = MCPServer("ai-air-mouse-keyboard")
+
+
+def _get(path: str, params: Optional[dict] = None) -> dict:
+    with httpx.Client(timeout=15.0) as client:
+        resp = client.get(f"{AIR_HID_URL}{path}", params=params)
+        resp.raise_for_status()
+        return resp.json()
 
 
 def _post(path: str, payload: Optional[dict] = None) -> dict:
@@ -23,27 +29,53 @@ def _post(path: str, payload: Optional[dict] = None) -> dict:
 
 
 @mcp.tool()
-def air_screen(max_width: int = 1280, quality: int = 75):
-    """Capture the live desktop screen along with resolution, cursor position, and active window title."""
-    with httpx.Client(timeout=15.0) as client:
-        resp = client.get(f"{AIR_HID_URL}/screen", params={"max_width": max_width, "quality": quality})
-        resp.raise_for_status()
-        data = resp.json()
+def air_list_windows() -> dict:
+    """List open visible Windows application windows and their titles/bounds."""
+    return _get("/ui/windows")
 
-    jpeg_bytes = base64.b64decode(data["screenshot_jpeg_b64"])
-    meta = (
-        f"screen={data['screen_width']}x{data['screen_height']} "
-        f"image={data['image_width']}x{data['image_height']} "
-        f"cursor=({data['cursor']['x']},{data['cursor']['y']}) "
-        f"paused={data['paused']} "
-        f"active_window={data['active_window']!r}"
+
+@mcp.tool()
+def air_inspect_ui(title: Optional[str] = None, interactive: bool = True, max_elements: int = 150) -> str:
+    """Inspect the active (or named) window using Windows UI Automation (instant, zero screenshots).
+    Returns a compact numbered element map like: [e1] Button "Submit"
+    """
+    data = _get("/ui/tree", params={"title": title, "interactive": interactive, "max_elements": max_elements})
+    header = (
+        f"window={data.get('window', '')!r} "
+        f"count={data.get('count', 0)} "
+        f"elapsed_ms={data.get('elapsed_ms', 0)} "
+        f"hash={data.get('tree_hash', '')}"
     )
-    return [meta, Image(data=jpeg_bytes, format="jpeg")]
+    return header + "\n" + (data.get("text_map") or "(no UI elements found)")
+
+
+@mcp.tool()
+def air_focus_window(title: str) -> dict:
+    """Bring an open window matching `title` to the foreground."""
+    return _post("/ui/focus", {"title": title})
+
+
+@mcp.tool()
+def air_click_element(element_id: str) -> dict:
+    """Click a UI element by its ID from air_inspect_ui (uses native Invoke/Select/Toggle before moving mouse)."""
+    return _post("/ui/click", {"id": element_id})
+
+
+@mcp.tool()
+def air_type_element(element_id: str, text: str, submit: bool = False, interval: float = 0.015) -> dict:
+    """Set text inside a UI input element by ID (uses ValuePattern first, keyboard fallback) and optionally press Enter."""
+    return _post("/ui/type", {"id": element_id, "text": text, "submit": submit, "interval": interval})
+
+
+@mcp.tool()
+def air_wait_element(name: str, timeout: float = 4.0, role: Optional[str] = None) -> dict:
+    """Wait until a UI element matching `name` appears in the active window."""
+    return _post("/ui/wait", {"name": name, "timeout": timeout, "role": role})
 
 
 @mcp.tool()
 def air_mouse_move(x: int, y: int, duration: float = 0.25) -> dict:
-    """Smoothly move the mouse cursor to (x, y) on the live screen."""
+    """Smoothly move the mouse cursor to (x, y) on the screen."""
     return _post("/mouse/move", {"x": x, "y": y, "duration": duration})
 
 
@@ -81,8 +113,6 @@ def air_mouse_drag(
     )
 
 
-
-
 @mcp.tool()
 def air_mouse_draw_path(
     points: List[List[int]],
@@ -92,7 +122,7 @@ def air_mouse_draw_path(
     hz: int = 120,
     step_delay: float = 0.008,
 ) -> dict:
-    """Hold mouse button down and trace a smooth 120Hz minimum-jerk freehand path through [[x, y], ...] waypoints (Catmull-Rom spline when smooth=True, crisp corners when smooth=False)."""
+    """Hold mouse button down and trace a smooth 120Hz minimum-jerk freehand path through [[x, y], ...] waypoints."""
     payload = {"points": points, "button": button, "smooth": smooth, "hz": hz, "step_delay": step_delay}
     if duration is not None:
         payload["duration"] = duration
@@ -129,39 +159,27 @@ def air_resume() -> dict:
     return _post("/resume")
 
 
-
-
 @mcp.tool()
-def air_run_sequence(actions: List[Dict[str, Any]], return_screen: bool = True, max_width: int = 1280, quality: int = 70):
-    """Execute a continuous multi-step sequence of mouse/keyboard/wait actions in ONE call (eliminates per-click AI thinking pauses) and optionally return the updated screenshot.
+def air_run_sequence(actions: List[Dict[str, Any]], return_ui: bool = True, interactive: bool = True) -> str:
+    """Execute a continuous batch of UI/mouse/keyboard actions in ONE call and optionally return the updated UI tree (zero screenshots).
 
-    Each item in `actions` is a dict with `"action"` set to one of:
-    - `move`: `{"action":"move","x":500,"y":300,"duration":0.2}`
-    - `click`: `{"action":"click","x":500,"y":300,"button":"left","clicks":1}`
-    - `drag`: `{"action":"drag","from_x":100,"from_y":100,"to_x":400,"to_y":400,"duration":0.3}`
-    - `path`: `{"action":"path","points":[[100,100],[200,150],[300,100]],"smooth":true,"duration":0.4}`
-    - `scroll`: `{"action":"scroll","dy":-4,"x":500,"y":400}`
-    - `type`: `{"action":"type","text":"hello","interval":0.015}`
-    - `hotkey`: `{"action":"hotkey","keys":["ctrl","enter"]}`
-    - `wait`: `{"action":"wait","seconds":0.8}`
-    - `wait_for_change`: `{"action":"wait_for_change","timeout":4.0}` (waits locally at 15Hz until screen changes)
+    Supported actions:
+    - ui_click: {"action":"ui_click","id":"e12"}
+    - ui_type: {"action":"ui_type","id":"e14","text":"hello","submit":true}
+    - ui_focus: {"action":"ui_focus","title":"Notepad"}
+    - ui_wait: {"action":"ui_wait","name":"Save","timeout":3.0}
+    - move / click / drag / path / scroll / type / hotkey / wait / wait_for_change
     """
-    data = _post(
-        "/actions/batch",
-        {"actions": actions, "return_screen": return_screen, "max_width": max_width, "quality": quality},
-    )
-    if return_screen and "screen" in data:
-        sc = data["screen"]
-        jpeg_bytes = base64.b64decode(sc["screenshot_jpeg_b64"])
-        meta = (
-            f"Batch ok={data['ok']} ({data['completed']}/{data['total']} actions) | "
-            f"Screen: {sc['screen_width']}x{sc['screen_height']} | "
-            f"Image: {sc['image_width']}x{sc['image_height']} | "
-            f"Cursor: ({sc['cursor']['x']}, {sc['cursor']['y']}) | "
-            f"Window: {sc['active_window']}"
+    data = _post("/actions/batch", {"actions": actions, "return_ui": return_ui, "interactive": interactive})
+    header = f"Batch ok={data['ok']} ({data['completed']}/{data['total']} actions)"
+    if return_ui and "ui" in data:
+        ui = data["ui"]
+        return (
+            f"{header} | window={ui.get('window', '')!r} "
+            f"count={ui.get('count', 0)} elapsed_ms={ui.get('elapsed_ms', 0)}\n"
+            + (ui.get("text_map") or "(no UI elements found)")
         )
-        return [meta, Image(data=jpeg_bytes, format="jpeg")]
-    return data
+    return header
 
 
 if __name__ == "__main__":
