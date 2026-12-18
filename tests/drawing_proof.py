@@ -221,11 +221,11 @@ async def main():
                 raw = sct.grab(mon)
                 im = Image.frombytes("RGB", raw.size, raw.rgb)
                 mx, my = mouse_reader.position
-                im_s = im.resize((800, 450), Image.LANCZOS)
-                draw_cursor(im_s, mx, my, 800 / 1280, 450 / 720)
+                im_s = im.resize((720, 405), Image.LANCZOS)
+                draw_cursor(im_s, mx, my, 720 / 1280, 405 / 720)
                 frames.append(im_s.convert("P", palette=Image.ADAPTIVE, colors=96))
                 dt = time.monotonic() - t0
-                time.sleep(max(0.02, 0.14 - dt))
+                time.sleep(max(0.005, 0.05 - dt))
 
     try:
         for _ in range(25):
@@ -268,74 +268,58 @@ async def main():
                 async def pick(name):
                     await session.call_tool("air_mouse_click", {"x": sw[name]["x"], "y": sw[name]["y"], "button": "left", "clicks": 1})
 
-                async def stroke(pts, delay=0.008):
-                    await session.call_tool("air_mouse_draw_path", {"points": pts, "button": "left", "step_delay": delay})
+                async def stroke(pts, duration=None, smooth=True):
+                    args = {"points": pts, "button": "left", "smooth": smooth, "hz": 120}
+                    if duration is not None:
+                        args["duration"] = duration
+                    await session.call_tool("air_mouse_draw_path", args)
 
-                # 1. Green rolling hills (smooth sine wave)
+                # 1. Green rolling hills (smooth Catmull-Rom sine wave)
                 await pick("green")
-                hill = [pt(x, int(460 + 28 * math.sin(x / 110.0))) for x in range(40, 1181, 20)]
-                await stroke(hill, 0.008)
+                hill = [pt(x, int(460 + 28 * math.sin(x / 110.0))) for x in range(40, 1181, 45)]
+                await stroke(hill, duration=0.85, smooth=True)
 
                 # 2. Yellow sun circle + 8 rays
                 await pick("yellow")
                 sx, sy, r = 980, 130, 52
-                sun_circle = [pt(int(sx + r * math.cos(a)), int(sy + r * math.sin(a))) for a in [i * 2 * math.pi / 36 for i in range(37)]]
-                await stroke(sun_circle, 0.008)
+                sun_circle = [pt(int(sx + r * math.cos(a)), int(sy + r * math.sin(a))) for a in [i * 2 * math.pi / 24 for i in range(25)]]
+                await stroke(sun_circle, duration=0.55, smooth=True)
                 for k in range(8):
                     ang = k * math.pi / 4
                     p_in = pt(int(sx + 68 * math.cos(ang)), int(sy + 68 * math.sin(ang)))
                     p_out = pt(int(sx + 96 * math.cos(ang)), int(sy + 96 * math.sin(ang)))
-                    await stroke(interp_line(p_in, p_out, 6), 0.006)
+                    await stroke([p_in, p_out], duration=0.14, smooth=False)
 
-                # 3. White/cream house box (walls)
+                # 3. White/cream house box (crisp corners, 120Hz smooth glide)
                 await pick("cream")
-                house_pts = (
-                    interp_line(pt(360, 260), pt(680, 260), 12)
-                    + interp_line(pt(680, 260), pt(680, 460), 10)[1:]
-                    + interp_line(pt(680, 460), pt(360, 460), 12)[1:]
-                    + interp_line(pt(360, 460), pt(360, 260), 10)[1:]
-                )
-                await stroke(house_pts, 0.007)
+                house_pts = [pt(360, 260), pt(680, 260), pt(680, 460), pt(360, 460), pt(360, 260)]
+                await stroke(house_pts, duration=0.75, smooth=False)
 
-                # 4. Red triangular roof
+                # 4. Red triangular roof (crisp corners, 120Hz smooth glide)
                 await pick("red")
-                roof_pts = (
-                    interp_line(pt(330, 265), pt(520, 135), 12)
-                    + interp_line(pt(520, 135), pt(710, 265), 12)[1:]
-                    + interp_line(pt(710, 265), pt(330, 265), 14)[1:]
-                )
-                await stroke(roof_pts, 0.007)
+                roof_pts = [pt(330, 265), pt(520, 135), pt(710, 265), pt(330, 265)]
+                await stroke(roof_pts, duration=0.65, smooth=False)
 
                 # 5. Wood brown door
                 await pick("brown")
-                door_pts = (
-                    interp_line(pt(485, 460), pt(485, 360), 8)
-                    + interp_line(pt(485, 360), pt(555, 360), 6)[1:]
-                    + interp_line(pt(555, 360), pt(555, 460), 8)[1:]
-                )
-                await stroke(door_pts, 0.007)
+                door_pts = [pt(485, 460), pt(485, 360), pt(555, 360), pt(555, 460)]
+                await stroke(door_pts, duration=0.45, smooth=False)
 
-                # 6. Sky blue window + 2 flying birds in sky
+                # 6. Sky blue window + 2 smooth curved flying birds
                 await pick("blue")
-                win_pts = (
-                    interp_line(pt(395, 310), pt(455, 310), 6)
-                    + interp_line(pt(455, 310), pt(455, 365), 6)[1:]
-                    + interp_line(pt(455, 365), pt(395, 365), 6)[1:]
-                    + interp_line(pt(395, 365), pt(395, 310), 6)[1:]
-                )
-                await stroke(win_pts, 0.007)
-                # Two curved M-shaped birds
+                win_pts = [pt(395, 310), pt(455, 310), pt(455, 365), pt(395, 365), pt(395, 310)]
+                await stroke(win_pts, duration=0.42, smooth=False)
                 for bx, by in [(210, 150), (290, 115)]:
                     bird = [
-                        pt(bx - 30, by + 10), pt(bx - 18, by - 6), pt(bx - 6, by + 4),
-                        pt(bx, by + 10), pt(bx + 8, by + 2), pt(bx + 20, by - 8), pt(bx + 34, by + 8)
+                        pt(bx - 30, by + 10), pt(bx - 16, by - 8), pt(bx, by + 10),
+                        pt(bx + 16, by - 8), pt(bx + 32, by + 10)
                     ]
-                    await stroke(bird, 0.010)
+                    await stroke(bird, duration=0.35, smooth=True)
 
-                # 7. Draw a stray red mistake scribble, then undo it with Ctrl+Z!
+                # 7. Draw a stray red mistake curve, then undo it with Ctrl+Z!
                 await pick("red")
-                mistake = interp_line(pt(100, 250), pt(260, 340), 10)
-                await stroke(mistake, 0.008)
+                mistake = [pt(100, 250), pt(180, 295), pt(260, 340)]
+                await stroke(mistake, duration=0.30, smooth=True)
                 time.sleep(0.35)
                 await session.call_tool("air_keyboard_hotkey", {"keys": ["ctrl", "z"]})
                 time.sleep(0.3)
@@ -352,7 +336,7 @@ async def main():
 
         assert result_info, "No drawing stats received!"
         out_gif = "/tmp/air_hid_test/drawing_proof.gif"
-        durations = [140] * len(frames)
+        durations = [50] * len(frames)
         durations[-1] = 2800
         frames[0].save(
             out_gif,
