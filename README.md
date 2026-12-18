@@ -2,7 +2,21 @@
 
 A lightweight, cross-platform **virtual mouse and keyboard for AI agents** (HTTP + MCP). It lets any AI see your live screen and operate desktop apps, browsers, 3D editors, and games **like a human**—moving the cursor smoothly, clicking, dragging, drawing freehand paths, scrolling, typing, and pressing shortcuts—with **zero code generation** at runtime.
 
-## Live Proof #1: Smooth 120 Hz Freehand Drawing & `Ctrl+Z` Undo in Google Chrome (16 Strokes • 6 Colors • 324 Points)
+## Live Proof #1: Complex 10-Layer Architectural Illustration — Taj Mahal at Twilight (120 Hz Spline + Multi-Brush)
+
+Recorded live in a real Chromium window (`1280×720`, `598 frames`, `120 Hz` minimum-jerk + Catmull-Rom spline motion, zero Playwright / zero Selenium / zero DOM injection — script: [`tests/masterpiece_drawing_proof.py`](tests/masterpiece_drawing_proof.py)):
+
+- **Full artistic workflow via real mouse & keyboard:** Physically clicked **10 palette colors** and **4 brush sizes (`1.6px`, `3px`, `6px`, `18px`)** to paint twilight horizon washes, crescent moon & 4-point stars, grand marble plinth with arched arcades, cylindrical drum, bulbous onion dome with **3D curved shading ribs**, golden kalasha finial spire, flanking chhatri pavilions, pointed Mughal ogee arches, 4 stacked wing niches, **4 tapered minarets with 3 projecting balconies each**, symmetrical cypress trees, perspective reflecting pool with shimmering ripples, an intentional stray crimson mark erased via **`Ctrl+Z`**, and a cursive `"AI Air"` signature.
+
+![AI Air Mouse & Keyboard — Live 10-Layer Taj Mahal Architectural Drawing Proof](docs/masterpiece_drawing_proof.gif)
+
+**Final 1280×720 Artwork Drawn Live by the Virtual Cursor:**
+
+![AI Air Mouse & Keyboard — Final Taj Mahal at Twilight Artwork](docs/masterpiece_drawing_final.png)
+
+---
+
+## Live Proof #2: Smooth 120 Hz Freehand Drawing & `Ctrl+Z` Undo in Google Chrome (16 Strokes • 6 Colors • 324 Points)
 
 Recorded live on **Google Chrome 159** (`1280×720`, `262 frames` at `20 FPS`, `120 Hz` minimum-jerk + Catmull-Rom spline motion, zero Playwright / zero Selenium / zero DOM injection — script: [`tests/drawing_proof.py`](tests/drawing_proof.py)):
 
@@ -14,7 +28,7 @@ Recorded live on **Google Chrome 159** (`1280×720`, `262 frames` at `20 FPS`, `
 
 ---
 
-## Live Proof #2: Essay Writing Speed Test in Google Chrome (1,404.2 WPM • 100% Accuracy)
+## Live Proof #3: Essay Writing Speed Test in Google Chrome (1,404.2 WPM • 100% Accuracy)
 
 Recorded live on **Google Chrome 159** (`1280×720`, `73 frames`, zero Playwright / zero Selenium / zero DOM injection — script: [`tests/essay_writing_proof.py`](tests/essay_writing_proof.py)):
 
@@ -26,7 +40,7 @@ Recorded live on **Google Chrome 159** (`1280×720`, `73 frames`, zero Playwrigh
 
 ---
 
-## Live Proof #3: Real Google Chrome — Address Bar Search & Monkeytype Typing Speed Test
+## Live Proof #4: Real Google Chrome — Address Bar Search & Monkeytype Typing Speed Test
 
 Recorded live on **Google Chrome 159** (`1280×720`, `142 frames` — script: [`tests/chrome_typing_proof.py`](tests/chrome_typing_proof.py)):
 
@@ -40,7 +54,7 @@ Recorded live on **Google Chrome 159** (`1280×720`, `142 frames` — script: [`
 
 ---
 
-## Live Proof #4: Form Entry, Scroll & Submit Verification
+## Live Proof #5: Form Entry, Scroll & Submit Verification
 
 A controlled local web page test verifying exact mouse click coordinates, `Tab` field navigation, wheel scrolling (`480px`), and exact form payload returned by browser JavaScript (`{"title": "AI Air Mouse", "note": "Controlled Chromium with zero code!", "scrolled": 480}`).
 
