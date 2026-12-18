@@ -163,6 +163,8 @@ Keep `python air_hid_server.py` running in the background, then register `air_hi
 | MCP Tool | HTTP Endpoint | Description |
 | :--- | :--- | :--- |
 | `air_screen` | `GET /screen` | Live JPEG screenshot + screen/image size + cursor `(x, y)` + active window title |
+| `air_run_sequence` | `POST /actions/batch` | **Continuous multi-step execution:** run a chain of clicks, typing, hotkeys, paths, and `wait_for_change` in ONE call + auto-return final screenshot |
+| — | `GET /stream` | Continuous live MJPEG screen stream (`?fps=12`) for real-time vision runners |
 | `air_mouse_move` | `POST /mouse/move` | Smooth curved move to `(x, y)` |
 | `air_mouse_click` | `POST /mouse/click` | Left / right / middle click (single or multi-click), optionally moving first |
 | `air_mouse_drag` | `POST /mouse/drag` | Smooth press-drag-release from `(from_x, from_y)` to `(to_x, to_y)` |
