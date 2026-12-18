@@ -26,7 +26,7 @@ if platform.system() == "Windows":
 app = FastAPI(title="AI Air Mouse & Keyboard")
 PAUSED = False
 
-# Single dedicated HID worker thread ensures thread-safe OS input (Windows & Linux X11)
+# Single dedicated HID worker thread ensures thread-safe OS input (X11 & Windows)
 # and prevents overlapping AI requests from interleaving clicks or keystrokes.
 _hid_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="air-hid")
 _mouse_ctrl = None
@@ -140,7 +140,6 @@ def require_active():
 
 
 def _smooth_move_impl(target_x: int, target_y: int, duration: float = 0.25):
-    """Curved human-like cursor motion via ease-out quadratic Bezier."""
     m, _ = _get_controllers()
     start_x, start_y = m.position
     ctrl_x = (start_x + target_x) / 2 + random.randint(-25, 25)
@@ -179,6 +178,12 @@ class DragReq(BaseModel):
     to_y: int
     button: str = "left"
     duration: float = 0.35
+
+
+class PathReq(BaseModel):
+    points: List[List[int]]
+    button: str = "left"
+    step_delay: float = 0.008
 
 
 class ScrollReq(BaseModel):
@@ -287,6 +292,35 @@ def mouse_drag(req: DragReq):
 
     run_hid(_do)
     return {"ok": True}
+
+
+
+
+@app.post("/mouse/path")
+def mouse_path(req: PathReq):
+    require_active()
+    if len(req.points) < 2:
+        raise HTTPException(status_code=400, detail="points must have at least 2 [x, y] pairs")
+    btn = BUTTON_MAP.get(req.button.lower())
+    if not btn:
+        raise HTTPException(status_code=400, detail=f"Invalid button: {req.button}")
+
+    def _do():
+        m, _ = _get_controllers()
+        _smooth_move_impl(req.points[0][0], req.points[0][1], 0.15)
+        m.press(btn)
+        try:
+            for x, y in req.points[1:]:
+                if PAUSED:
+                    break
+                m.position = (int(x), int(y))
+                if req.step_delay > 0:
+                    time.sleep(req.step_delay)
+        finally:
+            m.release(btn)
+
+    run_hid(_do)
+    return {"ok": True, "points_drawn": len(req.points)}
 
 
 @app.post("/mouse/scroll")
