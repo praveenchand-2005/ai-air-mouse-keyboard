@@ -182,5 +182,22 @@ def air_run_sequence(actions: List[Dict[str, Any]], return_ui: bool = True, inte
     return header
 
 
+
+
+@mcp.tool()
+def air_do_task(goal: str, max_steps: int = 25) -> dict:
+    """PREFERRED: Hand an entire multi-step desktop task to AI-Air-Mouse in ONE call.
+    Runs the continuous Windows UI Automation loop locally without bouncing back to chat
+    or writing Python scripts. Only returns when the task finishes or F12 pauses it.
+    """
+    with httpx.Client(timeout=180.0) as client:
+        resp = client.post(f"{AIR_HID_URL}/agent/run", json={"goal": goal, "max_steps": max_steps})
+        if resp.status_code == 423:
+            raise RuntimeError(resp.json().get("detail", "Air HID is paused"))
+        if resp.status_code >= 400:
+            raise RuntimeError(resp.text)
+        return resp.json()
+
+
 if __name__ == "__main__":
     mcp.run(transport="stdio")

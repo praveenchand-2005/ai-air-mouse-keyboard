@@ -722,6 +722,109 @@ def actions_batch(req: BatchReq):
     return resp
 
 
+
+
+class AgentRunReq(BaseModel):
+    goal: str
+    max_steps: int = 25
+
+
+def _load_local_config() -> Dict[str, Any]:
+    import json
+    from pathlib import Path
+    cfg_path = Path.home() / ".ai_air_mouse" / "config.json"
+    if cfg_path.exists():
+        try:
+            return json.loads(cfg_path.read_text(encoding="utf-8"))
+        except Exception:
+            return {}
+    return {}
+
+
+@app.post("/agent/run")
+def agent_run(req: AgentRunReq):
+    """Run a full autonomous UI Automation task loop locally (zero chat round-trips, zero screenshots)."""
+    import httpx
+    import air_live_agent
+
+    require_active()
+    cfg = _load_local_config()
+    mode = cfg.get("mode", "local_ollama")
+
+    if mode == "byok":
+        provider = cfg.get("byok_provider", "gemini")
+        model = cfg.get("byok_model", "gemini-2.5-flash")
+        api_key = cfg.get("byok_api_key", "").strip()
+        base_url = cfg.get("byok_base_url", "https://api.openai.com/v1").strip()
+    else:
+        provider = "openai"
+        model = cfg.get("local_model", "qwen2.5:7b")
+        api_key = "ollama"
+        base_url = cfg.get("local_base_url", "http://127.0.0.1:11434/v1").strip()
+
+    if provider == "gemini" and not api_key:
+        raise HTTPException(
+            status_code=400,
+            detail="No Gemini API key configured yet. Open AI-Air-Mouse -> API Key (BYOK) or switch to Local AI (Ollama).",
+        )
+
+    steps_log: List[Dict[str, Any]] = []
+    last_status = ""
+    completed = False
+    http = httpx.Client(http2=False)
+
+    try:
+        for step in range(1, max(1, min(60, req.max_steps)) + 1):
+            if PAUSED:
+                return {"ok": False, "status": "paused", "completed": False, "steps": steps_log}
+            ui_tree = uia.inspect(interactive_only=True)
+            t0 = time.perf_counter()
+            if provider == "gemini":
+                plan = air_live_agent.decide_gemini(http, api_key, model, req.goal, ui_tree, last_status)
+            else:
+                plan = air_live_agent.decide_openai_compat(http, base_url, api_key, model, req.goal, ui_tree, last_status)
+            think_ms = int((time.perf_counter() - t0) * 1000)
+
+            status = str(plan.get("status", ""))
+            actions = plan.get("actions", [])
+            done = bool(plan.get("done", False))
+            last_status = status
+            steps_log.append({
+                "step": step,
+                "status": status,
+                "actions": len(actions),
+                "uia_ms": ui_tree.get("elapsed_ms", 0),
+                "llm_ms": think_ms,
+            })
+
+            if done:
+                completed = True
+                break
+            if not actions:
+                time.sleep(0.15)
+                continue
+
+            def _exec_batch():
+                for act in actions:
+                    if PAUSED:
+                        break
+                    _exec_single_action(act)
+
+            run_hid(_exec_batch)
+    except Exception as exc:
+        return {"ok": False, "status": "error", "error": str(exc), "steps": steps_log}
+    finally:
+        http.close()
+
+    return {
+        "ok": completed,
+        "status": last_status or ("completed" if completed else "max_steps_reached"),
+        "completed": completed,
+        "total_steps": len(steps_log),
+        "steps": steps_log,
+    }
+
+
 if __name__ == "__main__":
     start_kill_switch()
     print("AI Air Mouse & Keyboard running on http://127.0.0.1:8765 (Press F12 to pause/resume)", flush=True)
