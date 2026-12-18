@@ -538,12 +538,12 @@ def _exec_single_action(step: Dict[str, Any]):
     if act == "move":
         _smooth_move_impl(int(step["x"]), int(step["y"]), float(step.get("duration", 0.2)), int(step.get("hz", 120)))
     elif act == "click":
-        btn = BUTTON_MAP.get(str(step.get("button", "left")).lower(), Button.left)
+        btn = BUTTON_MAP.get(str(step.get("button", "left")).lower(), pynput_mouse.Button.left)
         if step.get("x") is not None and step.get("y") is not None:
             _smooth_move_impl(int(step["x"]), int(step["y"]), float(step.get("duration", 0.16)), int(step.get("hz", 120)))
         m.click(btn, int(step.get("clicks", 1)))
     elif act == "drag":
-        btn = BUTTON_MAP.get(str(step.get("button", "left")).lower(), Button.left)
+        btn = BUTTON_MAP.get(str(step.get("button", "left")).lower(), pynput_mouse.Button.left)
         _smooth_move_impl(int(step["from_x"]), int(step["from_y"]), 0.16)
         m.press(btn)
         try:
@@ -553,7 +553,7 @@ def _exec_single_action(step: Dict[str, Any]):
     elif act == "path":
         pts = step.get("points", [])
         if len(pts) >= 2:
-            btn = BUTTON_MAP.get(str(step.get("button", "left")).lower(), Button.left)
+            btn = BUTTON_MAP.get(str(step.get("button", "left")).lower(), pynput_mouse.Button.left)
             smooth = bool(step.get("smooth", True))
             hz = max(30, min(240, int(step.get("hz", 120))))
             dense, cum = _build_smooth_polyline(pts, smooth_corners=smooth)
@@ -590,7 +590,7 @@ def _exec_single_action(step: Dict[str, Any]):
             if interval > 0:
                 time.sleep(interval)
     elif act == "hotkey":
-        keys = [_parse_key(str(x)) for x in step.get("keys", [])]
+        keys = [resolve_key(str(x)) for x in step.get("keys", [])]
         for key_obj in keys:
             k.press(key_obj)
         for key_obj in reversed(keys):
