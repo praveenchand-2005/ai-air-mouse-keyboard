@@ -2,13 +2,13 @@
 
 A lightweight, cross-platform **virtual mouse and keyboard for AI agents** (HTTP + MCP). It lets any AI see your live screen and operate desktop apps, browsers, 3D editors, and games **like a human**—moving the cursor smoothly, clicking, dragging, drawing freehand paths, scrolling, typing, and pressing shortcuts—with **zero code generation** at runtime.
 
-## Live Proof #1: Freehand Drawing & `Ctrl+Z` Undo in Google Chrome (16 Strokes • 6 Colors • 154 Points)
+## Live Proof #1: Smooth 120 Hz Freehand Drawing & `Ctrl+Z` Undo in Google Chrome (16 Strokes • 6 Colors • 324 Points)
 
-Recorded live on **Google Chrome 159** (`1280×720`, `66 frames`, zero Playwright / zero Selenium / zero DOM injection — script: [`tests/drawing_proof.py`](tests/drawing_proof.py)):
+Recorded live on **Google Chrome 159** (`1280×720`, `262 frames` at `20 FPS`, `120 Hz` minimum-jerk + Catmull-Rom spline motion, zero Playwright / zero Selenium / zero DOM injection — script: [`tests/drawing_proof.py`](tests/drawing_proof.py)):
 
 - Clicked color swatches in an HTML5 `<canvas>` Drawing Studio (`air_mouse_click`), traced continuous freehand strokes (`air_mouse_draw_path` / `POST /mouse/path`), and drew a full multi-color scene: green rolling hills, yellow sun with 8 radiating rays, cream house walls, red triangular roof, brown wooden door, sky-blue window, and 2 flying birds.
 - Intentionally drew a stray red slash and immediately erased it with a real **`Ctrl+Z`** hotkey (`air_keyboard_hotkey`), then pressed **`Ctrl+Enter`** to log final canvas telemetry.
-- **Measured live in Chrome:** **`16 strokes` • `154 traced points` • `6/6 palette colors` • `1 Ctrl+Z undo`**.
+- **Measured live in Chrome:** **`16 strokes` • `324 traced points` • `6/6 palette colors` • `1 Ctrl+Z undo`**.
 
 ![AI Air Mouse & Keyboard — Live Google Chrome Freehand Drawing Proof](docs/drawing_proof.gif)
 
@@ -152,7 +152,7 @@ Keep `python air_hid_server.py` running in the background, then register `air_hi
 | `air_mouse_move` | `POST /mouse/move` | Smooth curved move to `(x, y)` |
 | `air_mouse_click` | `POST /mouse/click` | Left / right / middle click (single or multi-click), optionally moving first |
 | `air_mouse_drag` | `POST /mouse/drag` | Smooth press-drag-release from `(from_x, from_y)` to `(to_x, to_y)` |
-| `air_mouse_draw_path` | `POST /mouse/path` | Hold mouse button down and trace a smooth continuous freehand path through `[[x, y], ...]` waypoints |
+| `air_mouse_draw_path` | `POST /mouse/path` | Hold mouse button down and trace a `120 Hz` minimum-jerk freehand path (`smooth=True` Catmull-Rom spline or `smooth=False` crisp corners) |
 | `air_mouse_scroll` | `POST /mouse/scroll` | Mouse wheel scroll (`dy > 0` up, `dy < 0` down) |
 | `air_keyboard_type` | `POST /keyboard/type` | Human-paced Unicode text typing |
 | `air_keyboard_hotkey` | `POST /keyboard/hotkey` | Key combinations (e.g. `["ctrl", "c"]`, `["ctrl", "z"]`, `["alt", "tab"]`) |
