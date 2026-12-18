@@ -7,11 +7,12 @@ import random
 import subprocess
 import time
 from concurrent.futures import ThreadPoolExecutor
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 
 import mss
 import uvicorn
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import StreamingResponse
 from PIL import Image
 from pydantic import BaseModel
 from pynput import keyboard as pynput_kb
@@ -497,6 +498,159 @@ def keyboard_hotkey(req: HotkeyReq):
 
     run_hid(_do)
     return {"ok": True}
+
+
+
+
+class BatchReq(BaseModel):
+    actions: List[Dict[str, Any]]
+    return_screen: bool = True
+    max_width: int = 1280
+    quality: int = 70
+
+
+def _capture_small_gray() -> bytes:
+    mss_cls = getattr(mss, "MSS", mss.mss)
+    with mss_cls() as sct:
+        raw = sct.grab(sct.monitors[1])
+        im = Image.frombytes("RGB", raw.size, raw.rgb).resize((160, 90)).convert("L")
+        return im.tobytes()
+
+
+def _wait_for_screen_change(timeout: float = 4.0, threshold: float = 3.0) -> bool:
+    """Wait locally at ~15 Hz until the screen visually changes (e.g. page loaded or modal opened)."""
+    base = _capture_small_gray()
+    deadline = time.perf_counter() + max(0.2, min(15.0, timeout))
+    while time.perf_counter() < deadline:
+        if PAUSED:
+            return False
+        time.sleep(0.065)
+        cur = _capture_small_gray()
+        diff = sum(abs(a - b) for a, b in zip(base, cur)) / len(base)
+        if diff >= threshold:
+            return True
+    return False
+
+
+def _exec_single_action(step: Dict[str, Any]):
+    act = str(step.get("action", "")).lower().strip()
+    m, k = _get_controllers()
+    if act == "move":
+        _smooth_move_impl(int(step["x"]), int(step["y"]), float(step.get("duration", 0.2)), int(step.get("hz", 120)))
+    elif act == "click":
+        btn = BUTTON_MAP.get(str(step.get("button", "left")).lower(), Button.left)
+        if step.get("x") is not None and step.get("y") is not None:
+            _smooth_move_impl(int(step["x"]), int(step["y"]), float(step.get("duration", 0.16)), int(step.get("hz", 120)))
+        m.click(btn, int(step.get("clicks", 1)))
+    elif act == "drag":
+        btn = BUTTON_MAP.get(str(step.get("button", "left")).lower(), Button.left)
+        _smooth_move_impl(int(step["from_x"]), int(step["from_y"]), 0.16)
+        m.press(btn)
+        try:
+            _smooth_move_impl(int(step["to_x"]), int(step["to_y"]), float(step.get("duration", 0.3)))
+        finally:
+            m.release(btn)
+    elif act == "path":
+        pts = step.get("points", [])
+        if len(pts) >= 2:
+            btn = BUTTON_MAP.get(str(step.get("button", "left")).lower(), Button.left)
+            smooth = bool(step.get("smooth", True))
+            hz = max(30, min(240, int(step.get("hz", 120))))
+            dense, cum = _build_smooth_polyline(pts, smooth_corners=smooth)
+            total_len = cum[-1]
+            dur = float(step["duration"]) if step.get("duration") is not None else max(0.14, min(2.2, total_len / 750.0))
+            steps = max(20, int(dur * hz))
+            _smooth_move_impl(int(round(dense[0][0])), int(round(dense[0][1])), 0.14, hz)
+            m.press(btn)
+            try:
+                start_t = time.perf_counter()
+                last_xy = (int(round(dense[0][0])), int(round(dense[0][1])))
+                for i in range(1, steps + 1):
+                    if PAUSED:
+                        break
+                    x, y = _sample_polyline(dense, cum, _min_jerk(i / steps) * total_len)
+                    ix, iy = int(round(x)), int(round(y))
+                    if (ix, iy) != last_xy:
+                        m.position = (ix, iy)
+                        last_xy = (ix, iy)
+                    _sleep_until(start_t + dur * (i / steps))
+            finally:
+                m.release(btn)
+    elif act == "scroll":
+        if step.get("x") is not None and step.get("y") is not None:
+            _smooth_move_impl(int(step["x"]), int(step["y"]), 0.14)
+        m.scroll(int(step.get("dx", 0)), int(step.get("dy", 0)))
+    elif act == "type":
+        text = str(step.get("text", ""))
+        interval = float(step.get("interval", 0.015))
+        for ch in text:
+            if PAUSED:
+                break
+            k.type(ch)
+            if interval > 0:
+                time.sleep(interval)
+    elif act == "hotkey":
+        keys = [_parse_key(str(x)) for x in step.get("keys", [])]
+        for key_obj in keys:
+            k.press(key_obj)
+        for key_obj in reversed(keys):
+            k.release(key_obj)
+    elif act == "wait":
+        time.sleep(max(0.0, min(15.0, float(step.get("seconds", 0.3)))))
+    elif act == "wait_for_change":
+        _wait_for_screen_change(float(step.get("timeout", 4.0)), float(step.get("threshold", 3.0)))
+    else:
+        raise ValueError(f"Unknown batch action: {act}")
+
+
+@app.post("/actions/batch")
+def actions_batch(req: BatchReq):
+    """Execute a full sequence of mouse/keyboard/wait actions continuously with zero LLM pauses in between."""
+    require_active()
+    if not req.actions:
+        raise HTTPException(status_code=400, detail="actions list cannot be empty")
+
+    def _run_all():
+        completed = 0
+        for step in req.actions:
+            if PAUSED:
+                break
+            _exec_single_action(step)
+            completed += 1
+        return completed
+
+    done = run_hid(_run_all)
+    resp: Dict[str, Any] = {"ok": True, "completed": done, "total": len(req.actions)}
+    if req.return_screen:
+        resp["screen"] = get_screen(max_width=req.max_width, quality=req.quality)
+    return resp
+
+
+@app.get("/stream")
+def stream_screen(fps: int = 12, max_width: int = 1024, quality: int = 65):
+    """Continuous MJPEG live screen stream for real-time vision runners or browser monitoring."""
+    interval = 1.0 / max(1, min(30, fps))
+
+    def gen():
+        mss_cls = getattr(mss, "MSS", mss.mss)
+        with mss_cls() as sct:
+            mon = sct.monitors[1]
+            while True:
+                t0 = time.perf_counter()
+                raw = sct.grab(mon)
+                img = Image.frombytes("RGB", raw.size, raw.rgb)
+                if img.size[0] > max_width:
+                    scale = max_width / img.size[0]
+                    img = img.resize((max_width, int(img.size[1] * scale)), Image.BILINEAR)
+                buf = io.BytesIO()
+                img.save(buf, format="JPEG", quality=quality)
+                frame = buf.getvalue()
+                yield b"--frame\r\nContent-Type: image/jpeg\r\n\r\n" + frame + b"\r\n"
+                dt = time.perf_counter() - t0
+                if dt < interval:
+                    time.sleep(interval - dt)
+
+    return StreamingResponse(gen(), media_type="multipart/x-mixed-replace; boundary=frame")
 
 
 if __name__ == "__main__":
