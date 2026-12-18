@@ -153,15 +153,13 @@ def air_run_sequence(actions: List[Dict[str, Any]], return_screen: bool = True, 
     if return_screen and "screen" in data:
         sc = data["screen"]
         jpeg_bytes = base64.b64decode(sc["screenshot_jpeg_b64"])
-        meta = {
-            "ok": data["ok"],
-            "completed": data["completed"],
-            "total": data["total"],
-            "screen_width": sc["screen_width"],
-            "screen_height": sc["screen_height"],
-            "cursor": sc["cursor"],
-            "active_window": sc["active_window"],
-        }
+        meta = (
+            f"Batch ok={data['ok']} ({data['completed']}/{data['total']} actions) | "
+            f"Screen: {sc['screen_width']}x{sc['screen_height']} | "
+            f"Image: {sc['image_width']}x{sc['image_height']} | "
+            f"Cursor: ({sc['cursor']['x']}, {sc['cursor']['y']}) | "
+            f"Window: {sc['active_window']}"
+        )
         return [meta, Image(data=jpeg_bytes, format="jpeg")]
     return data
 
