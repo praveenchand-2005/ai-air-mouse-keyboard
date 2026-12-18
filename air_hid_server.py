@@ -708,7 +708,17 @@ def actions_batch(req: BatchReq):
     done = run_hid(_run_all)
     resp: Dict[str, Any] = {"ok": True, "completed": done, "total": len(req.actions)}
     if req.return_ui:
-        resp["ui"] = uia.inspect(interactive_only=req.interactive)
+        try:
+            resp["ui"] = uia.inspect(interactive_only=req.interactive)
+        except Exception as exc:
+            resp["ui"] = {
+                "ok": False,
+                "window": get_active_window_title(),
+                "count": 0,
+                "elapsed_ms": 0.0,
+                "text_map": "",
+                "error": str(exc),
+            }
     return resp
 
 
