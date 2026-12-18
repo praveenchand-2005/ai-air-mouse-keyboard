@@ -138,6 +138,28 @@ Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8765/mouse/move `
 
 ---
 
+## Desktop App for Everyday Users (`air_gui.py` & Windows `.exe`)
+
+No terminal commands or JSON editing required. Launch the floating desktop bar:
+
+```powershell
+python air_gui.py
+```
+
+Or build a standalone Windows **`.exe`** (`dist\AI-Air-Mouse.exe`):
+
+```powershell
+.\build_windows_exe.ps1
+```
+
+Includes a floating **command bar**, an always-visible red **`STOP (F12)`** button, auto-started background server, and **all 4 login/use modes** under **Logins / Setup**:
+1. **Cloud Sign-In** (Google Sign-In / hosted proxy — zero API keys)
+2. **Local AI (Free & Offline)** (Ollama / LM Studio + 1-click vision model download)
+3. **1-Click Connect AI Apps** (auto-configures Claude Desktop, Gemini CLI, or Cursor with `.bak` safety backup)
+4. **API Key (BYOK)** (Google Gemini Flash `thinking=0`, OpenAI, or OpenRouter)
+
+---
+
 ## Continuous Real-Time Mode (`air_live_agent.py` — No Chat MCP Pauses)
 
 Chat-based MCP clients (Claude Desktop, Cursor, Gemini CLI) are turn-based, so they pause between tool calls. For **continuous live screen monitoring + rapid multi-step decisions**, run `air_live_agent.py` directly alongside `air_hid_server.py`:
