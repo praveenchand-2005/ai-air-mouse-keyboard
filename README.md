@@ -138,6 +138,28 @@ Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8765/mouse/move `
 
 ---
 
+## Continuous Real-Time Mode (`air_live_agent.py` — No Chat MCP Pauses)
+
+Chat-based MCP clients (Claude Desktop, Cursor, Gemini CLI) are turn-based, so they pause between tool calls. For **continuous live screen monitoring + rapid multi-step decisions**, run `air_live_agent.py` directly alongside `air_hid_server.py`:
+
+- Captures your screen continuously at **20 FPS in a background thread** (latest frame is always hot in RAM — 0 ms capture wait).
+- Calls **`gemini-2.5-flash` with `thinkingBudget: 0`** and strict JSON output (no reasoning delay, no prose), or a **local VLM** via Ollama / LM Studio (`--provider openai`).
+- Fires full multi-step batches into `POST /actions/batch` at 120 Hz.
+
+```powershell
+# Terminal 1: Start the Air Mouse & Keyboard server
+python air_hid_server.py
+
+# Terminal 2: Run the continuous real-time agent (Gemini Flash, thinking=0)
+$env:GEMINI_API_KEY="your_api_key_here"
+python air_live_agent.py "Open Chrome, go to monkeytype.com, and complete a typing test"
+
+# Or with a local VLM (Ollama / LM Studio) for zero cloud round-trip:
+python air_live_agent.py --provider openai --model qwen2.5vl:7b "Click the search bar"
+```
+
+---
+
 ## Connecting to Any MCP Client (Zero-Code AI Control)
 
 Keep `python air_hid_server.py` running in the background, then register `air_hid_mcp.py` in your MCP client config (Claude Desktop, Gemini CLI, Cursor, OpenClaw, etc.):
