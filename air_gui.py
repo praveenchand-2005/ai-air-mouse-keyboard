@@ -26,6 +26,13 @@ from pathlib import Path
 from tkinter import messagebox, ttk
 import webbrowser
 
+# In PyInstaller --windowed builds on Windows, sys.stdout/sys.stderr are None.
+# Uvicorn's default log formatter calls .isatty() on them and crashes if left as None.
+if sys.stdout is None:
+    sys.stdout = open(os.devnull, "w", encoding="utf-8")
+if sys.stderr is None:
+    sys.stderr = open(os.devnull, "w", encoding="utf-8")
+
 # Handle `--mcp` mode immediately (before importing tkinter/GUI) so frozen .exe works as an MCP server!
 if "--mcp" in sys.argv:
     import air_hid_mcp
@@ -89,7 +96,7 @@ def start_embedded_server():
     if server_is_up():
         return None
     air_hid_server.start_kill_switch()
-    config = uvicorn.Config(air_hid_server.app, host="127.0.0.1", port=8765, log_level="warning")
+    config = uvicorn.Config(air_hid_server.app, host="127.0.0.1", port=8765, log_config=None, access_log=False)
     server = uvicorn.Server(config)
     threading.Thread(target=server.run, daemon=True, name="air-hid-uvicorn").start()
     for _ in range(30):
