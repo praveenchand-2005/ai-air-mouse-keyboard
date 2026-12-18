@@ -81,6 +81,14 @@ def air_mouse_drag(
     )
 
 
+
+
+@mcp.tool()
+def air_mouse_draw_path(points: List[List[int]], button: str = "left", step_delay: float = 0.008) -> dict:
+    """Hold mouse button down and trace a smooth continuous freehand path through [[x, y], ...] waypoints."""
+    return _post("/mouse/path", {"points": points, "button": button, "step_delay": step_delay})
+
+
 @mcp.tool()
 def air_mouse_scroll(dx: int = 0, dy: int = 0, x: Optional[int] = None, y: Optional[int] = None) -> dict:
     """Scroll the mouse wheel (dy > 0 up, dy < 0 down), optionally moving to (x, y) first."""
